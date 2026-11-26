@@ -549,6 +549,16 @@ textarea{resize:none;height:76px}
         </div>
       </div>
 
+      <div class="card">
+        <div class="card-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 6h16M4 12h16M4 18h7"/></svg>Categorie entrate</div>
+        <div id="icats-list"></div>
+        <div style="display:flex;gap:8px;margin-top:14px">
+          <input type="text" id="new-icat-emoji" placeholder="💰" style="width:60px;text-align:center;padding:10px 8px">
+          <input type="text" id="new-icat-name" placeholder="Nome categoria" style="flex:1;padding:10px 12px">
+          <button class="btn-secondary" onclick="addCustomIcat()" style="white-space:nowrap">+ Aggiungi</button>
+        </div>
+      </div>
+
       <!-- BUDGET -->
       <div class="card">
         <div class="card-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>Budget mensile per categoria</div>
@@ -1066,6 +1076,32 @@ function goTo(id){
 
 // ─── COMPOSER (inserimento uscita / entrata a tutto schermo) ───
 const INC_COL={Stipendio:'#12B886',Freelance:'#1C9CF6',Affitto:'#FFB020',Rimborso:'#8E5CF7',Regalo:'#FF5C7A',Altro:'#94A3B8'};
+// categorie entrate personalizzabili (le predefinite restano la base)
+let icats=null;
+try{icats=JSON.parse(localStorage.getItem('sc_icats')||'null');}catch(e){}
+if(!Array.isArray(icats)||!icats.length)icats=Object.keys(INC_EMOJI).map(n=>({name:n,emoji:INC_EMOJI[n],color:INC_COL[n]}));
+function syncIcats(){
+  Object.keys(INC_EMOJI).forEach(k=>delete INC_EMOJI[k]);Object.keys(INC_COL).forEach(k=>delete INC_COL[k]);
+  icats.forEach(c=>{INC_EMOJI[c.name]=c.emoji||'💰';INC_COL[c.name]=c.color||'#94A3B8';});
+}
+function saveIcats(){localStorage.setItem('sc_icats',JSON.stringify(icats));syncIcats();}
+syncIcats();
+function addCustomIcat(){
+  const emoji=$('new-icat-emoji').value.trim()||'💰',name=$('new-icat-name').value.trim();
+  if(!name){toast('⚠️ Inserisci il nome della categoria');return;}
+  if(icats.some(c=>c.name.toLowerCase()===name.toLowerCase())){toast('⚠️ Categoria già esistente');return;}
+  const colors=['#34d399','#60a5fa','#f472b6','#facc15','#a78bfa','#fb923c'];
+  icats.push({name,emoji,color:colors[icats.length%colors.length]});saveIcats();
+  $('new-icat-emoji').value='';$('new-icat-name').value='';
+  renderSettings();toast(`✅ Categoria "${name}" aggiunta!`);
+}
+function removeIcat(i){
+  const c=icats[i];
+  if(c.name==='Altro'){toast('⚠️ "Altro" non si può eliminare');return;}
+  if(incomes.some(x=>x.type===c.name)){toast(`⚠️ Ci sono entrate con categoria "${c.name}". Cambia prima la categoria di quelle entrate.`);return;}
+  if(!confirm(`Eliminare la categoria "${c.name}"?`))return;
+  icats.splice(i,1);saveIcats();renderSettings();toast('🗑️ Categoria eliminata');
+}
 let cmpMode='exp',cmpEditId=null;
 const $=id=>document.getElementById(id);
 function openModal(id){openComposer('exp',id);}
@@ -1244,7 +1280,7 @@ function parseSmart(text){
   const isInc=SM_INC_TRIG.test(smNorm(text))&&!(/\bspeso\b|\bpagato\b|\bcomprato\b/.test(smNorm(text)));
   let cat=null,L={};try{L=JSON.parse(localStorage.getItem('sc_learn')||'{}');}catch(e){}
   const full=tokens.filter(t=>!SM_STOP.has(t)).join(' ');
-  if(isInc){cat=smMatch(tokens,SM_INC)||'Altro';}
+  if(isInc){cat=smMatch(tokens,SM_INC);const nt=' '+tokens.join(' ')+' ';const own=icats.find(c=>nt.includes(' '+smNorm(c.name).trim().split(/\s+/).join(' ')+' '));if(own)cat=own.name;if(!cat||!INC_EMOJI[cat])cat=INC_EMOJI['Altro']?'Altro':icats[0].name;}
   else{
     cat=(L[full]&&cats.some(c=>c.name===L[full]))?L[full]:null;
     if(!cat){const d=smMatch(tokens,SM_EXP);if(d&&cats.some(c=>c.name===d))cat=d;}
@@ -1949,6 +1985,12 @@ function renderSettings(){
       <span style="font-size:13px;font-weight:800">${c.name}</span>
       ${cats.length>3?`<button onclick="removeCat(${i})" title="Rimuovi">✕</button>`:''}
     </div>`).join('');
+  document.getElementById('icats-list').innerHTML=icats.map((c,i)=>`
+    <div class="tag-chip" style="margin-bottom:6px">
+      <span class="tile xs" style="background:${c.color}">${incGlyph(c.name)}</span>
+      <span style="font-size:13px;font-weight:800">${c.name}</span>
+      ${c.name!=='Altro'&&icats.length>3?`<button onclick="removeIcat(${i})" title="Rimuovi">✕</button>`:''}
+    </div>`).join('');
   // budget form
   document.getElementById('budget-form').innerHTML=`<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">`+cats.map(c=>`<div class="form-group" style="margin:0"><label class="form-label bn" style="margin-bottom:4px">${tile(c,'tile xs')}${c.name}</label><input type="number" id="b-${c.name.replace(/\s/g,'_')}" value="${budgets[c.name]||0}" min="0" step="10" style="padding:10px 12px;font-size:14px"></div>`).join('')+`</div>`;
   // budget bars
@@ -2049,7 +2091,7 @@ function renderBackupBanner(){
   el.innerHTML=`<div class="bk"><b>💾 Salva un backup dei tuoi dati</b><span>${d===null?'Non hai ancora salvato nessun backup.':'Ultimo backup '+d+' giorni fa.'} Se il telefono o il browser cancellano i dati, non si recuperano.</span><div><button class="ok" onclick="exportBackup()">Salva backup</button><button class="no" onclick="snoozeBackup()">Più tardi</button></div></div>`;
 }
 function snoozeBackup(){try{localStorage.setItem('sc_bk_snooze',String(Date.now()+3*864e5));}catch(e){}renderBackupBanner();}
-function bkData(){return{version:3,exportDate:new Date().toISOString(),expenses,incomes,budgets,cats,learn:JSON.parse(localStorage.getItem('sc_learn')||'{}'),settings:{mode:SCT.mode(),accent:SCT.accent(),periodDay}};}
+function bkData(){return{version:3,exportDate:new Date().toISOString(),expenses,incomes,budgets,cats,icats,learn:JSON.parse(localStorage.getItem('sc_learn')||'{}'),settings:{mode:SCT.mode(),accent:SCT.accent(),periodDay}};}
 async function copyBackup(){
   const txt=JSON.stringify(bkData());
   try{await navigator.clipboard.writeText(txt);markBackup();toast('📋 Dati copiati negli appunti');return;}catch(e){}
@@ -2097,6 +2139,7 @@ async function importExcel(event){
   }catch(err){console.error(err);toast('❌ File Excel non valido');return;}
   if(!addE.length&&!addI.length){toast(skipped?'ℹ️ Dati già presenti':'❌ Nessun dato trovato');return;}
   addE.forEach(e=>{if(!cats.some(c=>c.name===e.cat))cats.push({name:e.cat,emoji:'📦',color:'#94A3B8'});});
+  addI.forEach(i=>{if(i.type&&!icats.some(c=>c.name===i.type)){icats.push({name:i.type,emoji:'💰',color:'#94A3B8'});}});saveIcats();
   expenses=expenses.concat(addE).sort((a,b)=>b.date.localeCompare(a.date));
   incomes=incomes.concat(addI).sort((a,b)=>b.date.localeCompare(a.date));
   saveExp();saveInc();saveCats();
@@ -2111,6 +2154,8 @@ function applyBackup(data){
   if(data.budgets)budgets=data.budgets;
   if(data.cats)cats=data.cats;
   saveExp();saveInc();saveBud();saveCats();
+  if(Array.isArray(data.icats)&&data.icats.length){icats=data.icats;saveIcats();}
+  else{const miss=[...new Set((data.incomes||[]).map(i=>i.type).filter(t=>t&&!icats.some(c=>c.name===t)))];miss.forEach(t=>icats.push({name:t,emoji:'💰',color:'#94A3B8'}));if(miss.length)saveIcats();}
   if(data.learn&&typeof data.learn==='object')localStorage.setItem('sc_learn',JSON.stringify(data.learn));
   const st=data.settings;
   if(st){
@@ -2177,7 +2222,7 @@ function liveAccent(c){SCT.setAccent(c);}
 if(window.matchMedia)matchMedia('(prefers-color-scheme: dark)').addEventListener&&matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(SCT.mode()==='auto'){SCT.apply();goTo(currentSection);}});
 
 // ─── INFO APP ───
-const APP_OWNER='Marco', APP_YEAR='2026', APP_VERSION='3.5.1';
+const APP_OWNER='Marco', APP_YEAR='2026', APP_VERSION='3.6.0';
 (function(){
   const set=(id,v)=>{const e=document.getElementById(id);if(e)e.textContent=v;};
   set('app-ver','v'+APP_VERSION);set('app-year',APP_YEAR);set('app-owner',APP_OWNER);

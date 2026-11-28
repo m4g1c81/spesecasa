@@ -487,9 +487,13 @@ textarea{resize:none;height:76px}
       </div>
       <div class="rep-cmp" id="rep-cmp"></div>
       <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap">
+        <button class="btn-primary" style="width:auto;padding:10px 16px;font-size:14px" onclick="shareReportPDF()">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="vertical-align:-2px"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="14 3 14 9 20 9"/></svg>
+          Report PDF
+        </button>
         <button class="btn-secondary" onclick="sendEmail()">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
-          Invia Report via Mail
+          Excel dettagliato
         </button>
       </div>
       <div class="card" id="rep-top-card" style="display:none">
@@ -1730,6 +1734,158 @@ function exportExcel(){
 
 
 
+
+// ─── REPORT PDF (una pagina: riepilogo + andamento) ───
+function drawReport(pkey){
+  const W=1240,H=1754,M=80,cv=document.createElement('canvas');cv.width=W;cv.height=H;
+  const c=cv.getContext('2d');
+  const F='-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif';
+  const AC=SCT.accent(),INK='#1b1f2a',MUT='#6b7385',GRN='#12B886',RED='#E5484D',LINE='#e6e9f0';
+  const eur=n=>'€'+Number(n).toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:2});
+  const eurS=n=>n>=1000?'€'+(n/1000).toFixed(1).replace('.',',')+'k':'€'+Math.round(n);
+  const txt=(t,x,y,size,col,wt,al)=>{c.font=`${wt||600} ${size}px ${F}`;c.fillStyle=col;c.textAlign=al||'left';c.textBaseline='alphabetic';c.fillText(t,x,y);};
+  const rr=(x,y,w,h,r,col)=>{c.fillStyle=col;c.beginPath();c.roundRect?c.roundRect(x,y,w,h,r):c.rect(x,y,w,h);c.fill();};
+  const fit=(t,max,size,wt)=>{c.font=`${wt||600} ${size}px ${F}`;while(t.length>3&&c.measureText(t).width>max)t=t.slice(0,-2)+'…';return t;};
+  c.fillStyle='#fff';c.fillRect(0,0,W,H);
+  const label=plabel(pkey);
+  const ex=expFor(pkey),inc=incFor(pkey);
+  const us=total(ex),en=total(inc),saldo=en-us;
+  const asc=[...getPeriods()].sort(),ix=asc.indexOf(pkey);
+  const prev=ix>0?asc[ix-1]:null;const usPrev=prev?total(expFor(prev)):0;
+  // intestazione
+  c.fillStyle=AC;c.fillRect(0,0,W,230);
+  txt('Report '+label,M,118,68,'#fff',800);
+  txt('SpeseCasa · generato il '+new Date().toLocaleDateString('it-IT'),M,172,28,'rgba(255,255,255,.85)',600);
+  // KPI
+  const bw=(W-2*M-48)/3,by=280,bh=190;
+  const ks=[
+    ['ENTRATE',en,GRN,inc.length+(inc.length===1?' entrata':' entrate')],
+    ['USCITE',us,RED,prev&&usPrev>0?((us>=usPrev?'▲ ':'▼ ')+Math.abs(Math.round((us-usPrev)/usPrev*100))+'% vs periodo prima'):ex.length+(ex.length===1?' spesa':' spese')],
+    ['SALDO',saldo,saldo>=0?GRN:RED,en>0?(saldo>=0?'Risparmi il '+Math.round(saldo/en*100)+'%':'Spese oltre le entrate'):'—']];
+  ks.forEach((k,i)=>{const x=M+i*(bw+24);
+    rr(x,by,bw,bh,26,'#f5f7fb');rr(x,by,10,bh,5,k[2]);
+    txt(k[0],x+36,by+50,24,MUT,800);
+    txt((k[0]==='SALDO'&&saldo>0?'+':'')+eur(k[1]),x+36,by+118,fit(eur(k[1]),bw-60,50,800)?50:50,k[2],800);
+    txt(fit(k[3],bw-60,22,600),x+36,by+160,22,MUT,600);});
+  // frase riassuntiva
+  const msg=us===0&&en===0?'Nessun movimento in questo periodo.':
+    saldo>=0?`Hai incassato ${eur(en)} e speso ${eur(us)}: ti restano ${eur(saldo)}.`:`Hai incassato ${eur(en)} e speso ${eur(us)}: sei sotto di ${eur(-saldo)}.`;
+  txt(fit(msg,W-2*M,32,700),M,540,32,INK,700);
+  // categorie
+  txt('Dove sono andati i soldi',M,625,38,INK,800);
+  c.fillStyle=LINE;c.fillRect(M,645,W-2*M,3);
+  let rows=cats.map(k=>({n:k.name,v:total(ex.filter(e=>e.cat===k.name)),col:k.color})).filter(r=>r.v>0).sort((a,b)=>b.v-a.v);
+  if(rows.length>7){const rest=rows.slice(6);rows=rows.slice(0,6).concat([{n:'Altre ('+rest.length+')',v:rest.reduce((s,r)=>s+r.v,0),col:'#94a3b8'}]);}
+  let y=665;const rh=52,mx=rows.length?rows[0].v:1,bx=M+280,bmax=520;
+  if(!rows.length)txt('Nessuna uscita in questo periodo',M,y+40,28,MUT,600);
+  rows.forEach(r=>{
+    txt(fit(r.n,250,28,700),M,y+38,28,INK,700);
+    rr(bx,y+12,bmax,28,14,'#eef1f6');rr(bx,y+12,Math.max(20,bmax*r.v/mx),28,14,r.col);
+    txt(eur(r.v),W-M-90,y+38,28,INK,800,'right');
+    txt(Math.round(r.v/us*100)+'%',W-M,y+38,26,MUT,700,'right');
+    y+=rh;});
+  // andamento
+  const sy=1100;
+  txt('Andamento degli ultimi periodi',M,sy,38,INK,800);c.fillStyle=LINE;c.fillRect(M,sy+20,W-2*M,3);
+  const pk=asc.slice(Math.max(0,ix-5),ix+1);
+  const data=pk.map(p=>({p,e:total(incFor(p)),u:total(expFor(p))}));
+  const cx=M,cy=sy+90,cw=W-2*M,ch=300,mxv=Math.max(1,...data.flatMap(d=>[d.e,d.u]));
+  c.strokeStyle=LINE;c.lineWidth=2;[0,.5,1].forEach(f=>{const yy=cy+ch-ch*f;c.beginPath();c.moveTo(cx,yy);c.lineTo(cx+cw,yy);c.stroke();});
+  const MS=['gen','feb','mar','apr','mag','giu','lug','ago','set','ott','nov','dic'];
+  const gw=cw/data.length,bwid=Math.min(56,gw/3);
+  const pts=[];
+  data.forEach((d,i)=>{const gx=cx+i*gw+gw/2,cur=d.p===pkey;
+    const he=ch*d.e/mxv,hu=ch*d.u/mxv;
+    rr(gx-bwid-4,cy+ch-he,bwid,Math.max(he,3),10,cur?GRN:'#9be3cc');
+    rr(gx+4,cy+ch-hu,bwid,Math.max(hu,3),10,cur?RED:'#f2b0b3');
+    if(d.u>0)txt(eurS(d.u),gx+4+bwid/2,cy+ch-hu-12,22,cur?RED:MUT,800,'center');
+    if(d.e>0)txt(eurS(d.e),gx-4-bwid/2,cy+ch-he-12,22,cur?'#0b8f69':MUT,800,'center');
+    const [yy,mm]=d.p.split('-');txt(MS[+mm-1]+' '+yy.slice(2),gx,cy+ch+44,26,cur?INK:MUT,cur?800:600,'center');
+    pts.push([gx+4+bwid/2,cy+ch-hu]);});
+  if(pts.length>1){c.strokeStyle=RED;c.lineWidth=4;c.beginPath();pts.forEach((q,i)=>i?c.lineTo(q[0],q[1]-34):c.moveTo(q[0],q[1]-34));c.globalAlpha=.0;c.stroke();c.globalAlpha=1;}
+  // legenda
+  rr(M,cy+ch+82,22,22,6,GRN);txt('Entrate',M+34,cy+ch+101,24,MUT,700);
+  rr(M+170,cy+ch+82,22,22,6,RED);txt('Uscite',M+204,cy+ch+101,24,MUT,700);
+  txt('Creato con SpeseCasa',W/2,H-40,22,MUT,600,'center');
+  return cv;
+}
+function drawDetailPages(pkey){
+  const W=1240,H=1754,M=80,F='-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif';
+  const AC=SCT.accent(),INK='#1b1f2a',MUT='#6b7385',GRN='#0b8f69',RED='#E5484D';
+  const eur=n=>'€'+Number(n).toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:2});
+  const label=plabel(pkey);
+  const ex=[...expFor(pkey)].sort((a,b)=>a.date.localeCompare(b.date)),inc=[...incFor(pkey)].sort((a,b)=>a.date.localeCompare(b.date));
+  const dd=d=>d.slice(8,10)+'/'+d.slice(5,7);
+  const items=[];
+  items.push({t:'title',x:'Uscite',col:RED});items.push({t:'head',cols:['Data','Descrizione','Categoria','Importo']});
+  if(!ex.length)items.push({t:'empty',x:'Nessuna uscita in questo periodo'});
+  ex.forEach(e=>items.push({t:'row',c:[dd(e.date),e.desc,e.cat+(e.pay&&e.pay!=='Carta'?' · '+e.pay:''),eur(e.amount)]}));
+  items.push({t:'total',x:'Totale uscite',v:eur(total(ex)),col:RED});
+  items.push({t:'gap'});
+  items.push({t:'title',x:'Entrate',col:GRN});items.push({t:'head',cols:['Data','Descrizione','Tipo','Importo']});
+  if(!inc.length)items.push({t:'empty',x:'Nessuna entrata in questo periodo'});
+  inc.forEach(e=>items.push({t:'row',c:[dd(e.date),e.desc,e.type,eur(e.amount)]}));
+  items.push({t:'total',x:'Totale entrate',v:eur(total(inc)),col:GRN});
+  const RH=46,TOP=200,BOT=H-90,pages=[];let cv,c,y,rowN=0;
+  const newPage=()=>{cv=document.createElement('canvas');cv.width=W;cv.height=H;c=cv.getContext('2d');
+    c.fillStyle='#fff';c.fillRect(0,0,W,H);c.fillStyle=AC;c.fillRect(0,0,W,120);
+    c.font=`800 44px ${F}`;c.fillStyle='#fff';c.textAlign='left';c.fillText('Dettaglio · '+label,M,76);
+    y=TOP;rowN=0;pages.push(cv);};
+  const T=(t,x,yy,s,col,wt,al)=>{c.font=`${wt||600} ${s}px ${F}`;c.fillStyle=col;c.textAlign=al||'left';c.fillText(t,x,yy);};
+  const fit=(t,max,s,wt)=>{t=String(t||'');c.font=`${wt||600} ${s}px ${F}`;while(t.length>3&&c.measureText(t).width>max)t=t.slice(0,-2)+'…';return t;};
+  newPage();
+  items.forEach(it=>{
+    const need=it.t==='title'?RH*3:it.t==='gap'?RH:RH;
+    if(y+need>BOT)newPage();
+    if(it.t==='title'){y+=20;T(it.x,M,y+34,40,it.col,800);y+=RH+10;}
+    else if(it.t==='gap'){y+=RH;}
+    else if(it.t==='head'){c.fillStyle='#eef1f6';c.fillRect(M,y,W-2*M,RH);
+      T(it.cols[0],M+14,y+31,22,MUT,800);T(it.cols[1],M+120,y+31,22,MUT,800);T(it.cols[2],M+640,y+31,22,MUT,800);T(it.cols[3],W-M-14,y+31,22,MUT,800,'right');y+=RH;rowN=0;}
+    else if(it.t==='empty'){T(it.x,M+14,y+31,24,MUT,600);y+=RH;}
+    else if(it.t==='row'){if(rowN%2)ctxFill(c,M,y,W-2*M,RH);
+      T(it.c[0],M+14,y+31,24,MUT,600);T(fit(it.c[1],500,25,700),M+120,y+31,25,INK,700);T(fit(it.c[2],330,23,600),M+640,y+31,23,MUT,600);T(it.c[3],W-M-14,y+31,25,INK,800,'right');y+=RH;rowN++;}
+    else if(it.t==='total'){c.fillStyle=it.col;c.fillRect(M,y,W-2*M,3);T(it.x,M+14,y+38,26,INK,800);T(it.v,W-M-14,y+38,28,it.col,800,'right');y+=RH+6;}
+  });
+  pages.forEach((p,i)=>{const g=p.getContext('2d');g.font=`600 22px ${F}`;g.fillStyle=MUT;g.textAlign='center';g.fillText(`SpeseCasa · pagina ${i+2}`,W/2,H-40);});
+  return pages;
+}
+function ctxFill(c,x,y,w,h){c.fillStyle='#f6f8fb';c.fillRect(x,y,w,h);}
+function pdfFromJpegs(pgs){
+  const enc=new TextEncoder(),parts=[],offs=[];let len=0;const n=pgs.length;
+  const push=u=>{parts.push(u);len+=u.length;};const S=s=>push(enc.encode(s));
+  S('%PDF-1.4\n');
+  const obj=(i,body)=>{offs[i]=len;S(i+' 0 obj\n'+body+'\nendobj\n');};
+  obj(1,'<< /Type /Catalog /Pages 2 0 R >>');
+  obj(2,'<< /Type /Pages /Kids ['+pgs.map((_,i)=>(3+3*i)+' 0 R').join(' ')+`] /Count ${n} >>`);
+  pgs.forEach((pg,i)=>{const po=3+3*i,io=4+3*i,co=5+3*i;
+    obj(po,`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /XObject << /Im0 ${io} 0 R >> >> /Contents ${co} 0 R >>`);
+    offs[io]=len;S(`${io} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${pg.w} /Height ${pg.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${pg.jpeg.length} >>\nstream\n`);push(pg.jpeg);S('\nendstream\nendobj\n');
+    const cs='q 595.28 0 0 841.89 0 0 cm /Im0 Do Q';obj(co,`<< /Length ${cs.length} >>\nstream\n${cs}\nendstream`);});
+  const xr=len,tot=3+3*n;S(`xref\n0 ${tot}\n0000000000 65535 f \n`);
+  for(let i=1;i<tot;i++)S(String(offs[i]).padStart(10,'0')+' 00000 n \n');
+  S(`trailer\n<< /Size ${tot} /Root 1 0 R >>\nstartxref\n${xr}\n%%EOF`);
+  const out=new Uint8Array(len);let o=0;parts.forEach(u=>{out.set(u,o);o+=u.length;});
+  return new Blob([out],{type:'application/pdf'});
+}
+async function buildReportPDF(pkey){
+  const cvs=[drawReport(pkey),...drawDetailPages(pkey)];
+  const pgs=[];
+  for(const cv of cvs){const jb=await new Promise(r=>cv.toBlob(r,'image/jpeg',0.9));pgs.push({jpeg:new Uint8Array(await jb.arrayBuffer()),w:cv.width,h:cv.height});}
+  return pdfFromJpegs(pgs);
+}
+async function shareReportPDF(){
+  const pkey=document.getElementById('rep-month')?.value;
+  if(!pkey){toast('⚠️ Seleziona un periodo');return;}
+  let blob;try{blob=await buildReportPDF(pkey);}catch(e){console.error(e);toast('❌ Errore nella creazione del PDF');return;}
+  const name=`SpeseCasa_Report_${pkey}.pdf`;
+  try{
+    const file=new File([blob],name,{type:'application/pdf'});
+    if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'Report '+plabel(pkey)});toast('📄 Report pronto!');return;}
+  }catch(err){if(err&&err.name==='AbortError')return;}
+  const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),4000);toast('📄 Report scaricato');
+}
+
 // ─── INVIA EMAIL CON EXCEL ALLEGATO ───
 async function sendEmail(){
   const pkey=document.getElementById('rep-month')?.value;
@@ -2224,7 +2380,7 @@ function liveAccent(c){SCT.setAccent(c);}
 if(window.matchMedia)matchMedia('(prefers-color-scheme: dark)').addEventListener&&matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(SCT.mode()==='auto'){SCT.apply();goTo(currentSection);}});
 
 // ─── INFO APP ───
-const APP_OWNER='Marco', APP_YEAR='2026', APP_VERSION='3.6.1';
+const APP_OWNER='Marco', APP_YEAR='2026', APP_VERSION='3.7.1';
 (function(){
   const set=(id,v)=>{const e=document.getElementById(id);if(e)e.textContent=v;};
   set('app-ver','v'+APP_VERSION);set('app-year',APP_YEAR);set('app-owner',APP_OWNER);

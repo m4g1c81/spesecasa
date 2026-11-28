@@ -1583,8 +1583,9 @@ function renderTips(list,uscite,entrate,saldo){
 }
 
 function matchQ(x,q){
-  const hay=[x.desc,x.cat||x.type,x.tag,x.note,x.pay,String(x.amount),String(x.amount).replace('.',','),fmtDateFull(x.date)].join(' ').toLowerCase();
-  return q.toLowerCase().split(/\s+/).filter(Boolean).every(w=>hay.includes(w));
+  const nz=s=>String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+  const hay=nz([x.desc,x.cat||x.type,x.tag,x.note,x.pay,String(x.amount),String(x.amount).replace('.',','),fmtDateFull(x.date)].join(' '));
+  return nz(q).split(/\s+/).filter(Boolean).every(w=>hay.includes(w));
 }
 // ─── USCITE LIST ───
 function populateCatPills(){
@@ -1603,8 +1604,9 @@ function filterCat(el){
 function renderSpeseList(){
   const mon=document.getElementById('fil-month')?.value||'all';
   const pay=document.getElementById('fil-pay')?.value||'all';
+  const q0=(document.getElementById('search-spese')?.value||'').trim();
   let list=expenses.filter(e=>{
-    if(mon!=='all'&&dateToPkey(e.date)!==mon)return false;
+    if(!q0&&mon!=='all'&&dateToPkey(e.date)!==mon)return false;
     if(activeCat!=='all'&&e.cat!==activeCat)return false;
     if(pay!=='all'&&e.pay!==pay)return false;
     return true;
@@ -1612,7 +1614,7 @@ function renderSpeseList(){
   const q=(document.getElementById('search-spese')?.value||'').trim();
   if(q)list=list.filter(e=>matchQ(e,q));
   const sum=document.getElementById('search-sum');
-  if(sum){if(q){sum.style.display='block';sum.textContent=`${list.length} ${list.length===1?'risultato':'risultati'} · totale ${fmt(total(list))}`;}else sum.style.display='none';}
+  if(sum){if(q){sum.style.display='block';sum.textContent=`${list.length} ${list.length===1?'risultato':'risultati'} in tutti i periodi · totale ${fmt(total(list))}`;}else sum.style.display='none';}
   document.getElementById('all-list').innerHTML=list.length?dayList(list,false):(expenses.length?emptyHTML('Nessun risultato','Prova a cambiare la ricerca o i filtri.'):emptyHTML('Ancora nessuna spesa','Tocca il pulsante per aggiungere la prima.',{t:'＋ Aggiungi spesa',fn:"openComposer('exp')"}));
 }
 
@@ -1625,8 +1627,8 @@ function populateIncMonths(){
 }
 function renderIncomeList(){
   const mon=document.getElementById('inc-fil-month')?.value||'all';
-  let list=mon==='all'?incomes:incomes.filter(i=>mk(i.date)===mon);
   const q=(document.getElementById('search-inc')?.value||'').trim();
+  let list=(mon==='all'||q)?incomes:incomes.filter(i=>mk(i.date)===mon);
   if(q)list=list.filter(i=>matchQ(i,q));
   document.getElementById('inc-list').innerHTML=list.length?dayList(list,true):(incomes.length?emptyHTML('Nessun risultato','Prova a cambiare la ricerca o il periodo.'):emptyHTML('Ancora nessuna entrata','Aggiungi lo stipendio o un altro incasso.',{t:'＋ Aggiungi entrata',fn:"openComposer('inc')"}));
 }
@@ -2222,7 +2224,7 @@ function liveAccent(c){SCT.setAccent(c);}
 if(window.matchMedia)matchMedia('(prefers-color-scheme: dark)').addEventListener&&matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(SCT.mode()==='auto'){SCT.apply();goTo(currentSection);}});
 
 // ─── INFO APP ───
-const APP_OWNER='Marco', APP_YEAR='2026', APP_VERSION='3.6.0';
+const APP_OWNER='Marco', APP_YEAR='2026', APP_VERSION='3.6.1';
 (function(){
   const set=(id,v)=>{const e=document.getElementById(id);if(e)e.textContent=v;};
   set('app-ver','v'+APP_VERSION);set('app-year',APP_YEAR);set('app-owner',APP_OWNER);
